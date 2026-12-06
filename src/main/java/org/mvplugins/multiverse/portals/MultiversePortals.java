@@ -9,10 +9,11 @@ package org.mvplugins.multiverse.portals;
 
 import java.io.File;
 import java.io.IOException;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import com.dumptruckman.minecraft.util.Logging;
 import org.bukkit.configuration.ConfigurationSection;
@@ -23,6 +24,7 @@ import org.mvplugins.multiverse.core.command.MVCommandManager;
 import org.mvplugins.multiverse.core.dynamiclistener.DynamicListenerRegistration;
 import org.mvplugins.multiverse.core.module.MultiverseModule;
 import org.mvplugins.multiverse.core.utils.ReflectHelper;
+import org.mvplugins.multiverse.core.utils.Schedulers;
 import org.mvplugins.multiverse.core.utils.StringFormatter;
 import org.mvplugins.multiverse.external.jakarta.inject.Inject;
 import org.mvplugins.multiverse.external.jakarta.inject.Provider;
@@ -81,7 +83,11 @@ public class MultiversePortals extends MultiverseModule {
 
     private FileConfiguration MVPPortalConfig;
     private WorldEditConnection worldEditConnection;
+    /** 会话表会被区域 tick 线程与命令线程并发访问，使用并发容器。 */
     private Map<String, PortalPlayerSession> portalSessions;
+    /** 门户配置脏标记，避免每次增删都在 tick 线程同步写盘。 */
+    private final AtomicBoolean portalsConfigDirty = new AtomicBoolean(false);
+    private final AtomicBoolean portalsConfigFlushScheduled = new AtomicBoolean(false);
 
     @Override
     public void onLoad() {
@@ -103,7 +109,7 @@ public class MultiversePortals extends MultiverseModule {
         // Register our commands
         this.registerCommands();
 
-        this.portalSessions = new HashMap<>();
+        this.portalSessions = new ConcurrentHashMap<>();
 
         this.destinationsProvider.get().registerDestination(this.serviceLocator.getService(PortalDestination.class));
         this.destinationsProvider.get().registerDestination(this.serviceLocator.getService(RandomPortalDestination.class));
@@ -132,7 +138,7 @@ public class MultiversePortals extends MultiverseModule {
 
     @Override
     public void onDisable() {
-        this.savePortalsConfig();
+        this.flushPortalsConfigNow();
         MultiversePortalsApi.shutdown();
         shutdownDependencyInjection();
         Logging.info("- Disabled");
@@ -223,19 +229,46 @@ public class MultiversePortals extends MultiverseModule {
             }
         }
         Logging.info(this.portalManager.get().getAllPortals().size() + " - Portals(s) loaded");
-        this.savePortalsConfig();
+        // 启用期直接落盘，不等延迟任务。
+        this.flushPortalsConfigNow();
     }
 
+    /**
+     * 标记门户配置为脏，并延迟一个 tick 在全局 tick 线程统一落盘。
+     *
+     * <p>Arbor-re 的区块/实体操作与磁盘 IO 都不应阻塞区域 tick 线程；这里合并多次保存请求，
+     * 避免在 tick 线程上反复同步写文件。</p>
+     *
+     * @return 始终返回 true，表示已安排保存。
+     */
     public boolean savePortalsConfig() {
+        portalsConfigDirty.set(true);
+        if (portalsConfigFlushScheduled.compareAndSet(false, true)) {
+            Schedulers.delayed(1, () -> {
+                portalsConfigFlushScheduled.set(false);
+                flushPortalsConfigIfDirty();
+            });
+        }
+        return true;
+    }
+
+    /** 立即落盘，用于插件关闭等必须同步完成的场景。 */
+    private void flushPortalsConfigNow() {
+        portalsConfigDirty.set(true);
+        flushPortalsConfigIfDirty();
+    }
+
+    private void flushPortalsConfigIfDirty() {
+        if (!portalsConfigDirty.compareAndSet(true, false)) {
+            return;
+        }
         try {
             for (MVPortal portal : this.portalManager.get().getAllPortals()) {
                 this.MVPPortalConfig.set("portals." + portal.getName(), portal.save());
             }
             this.MVPPortalConfig.save(new File(this.getDataFolder(), "portals.yml"));
-            return true;
         } catch (IOException e) {
             Logging.severe("Failed to save Portals portals.yml: %s", e.getMessage());
-            return false;
         }
     }
 
@@ -354,56 +387,56 @@ public class MultiversePortals extends MultiverseModule {
      */
     @Deprecated(since = "5.1", forRemoval = true)
     @ApiStatus.ScheduledForRemoval(inVersion = "6.0")
-    public static boolean UseOnMove = true;
+    public static volatile boolean UseOnMove = true;
 
     /**
      * @deprecated Use {@link PortalsConfig#getBucketFilling()} instead
      */
     @Deprecated(since = "5.1", forRemoval = true)
     @ApiStatus.ScheduledForRemoval(inVersion = "6.0")
-    public static boolean bucketFilling = true;
+    public static volatile boolean bucketFilling = true;
 
     /**
      * @deprecated Use {@link PortalsConfig#getPortalsDefaultToNether()} instead
      */
     @Deprecated(since = "5.1", forRemoval = true)
     @ApiStatus.ScheduledForRemoval(inVersion = "6.0")
-    public static boolean EnforcePortalAccess = true;
+    public static volatile boolean EnforcePortalAccess = true;
 
     /**
      * @deprecated Use {@link MultiversePortals#isWandEnabled()} instead
      */
     @Deprecated(since = "5.1", forRemoval = true)
     @ApiStatus.ScheduledForRemoval(inVersion = "6.0")
-    public static boolean WandEnabled = true;
+    public static volatile boolean WandEnabled = true;
 
     /**
      * @deprecated Use {@link PortalsConfig#getClearOnRemove()} instead
      */
     @Deprecated(since = "5.1", forRemoval = true)
     @ApiStatus.ScheduledForRemoval(inVersion = "6.0")
-    public static boolean ClearOnRemove = false;
+    public static volatile boolean ClearOnRemove = false;
 
     /**
      * @deprecated Use {@link PortalsConfig#getTeleportVehicles()} instead
      */
     @Deprecated(since = "5.1", forRemoval = true)
     @ApiStatus.ScheduledForRemoval(inVersion = "6.0")
-    public static boolean TeleportVehicles = true;
+    public static volatile boolean TeleportVehicles = true;
 
     /**
      * @deprecated Use {@link PortalsConfig#getNetherAnimation()} instead
      */
     @Deprecated(since = "5.1", forRemoval = true)
     @ApiStatus.ScheduledForRemoval(inVersion = "6.0")
-    public static boolean NetherAnimation = true;
+    public static volatile boolean NetherAnimation = true;
 
     /**
      * @deprecated Use {@link PortalsConfig#getFrameMaterials()} instead
      */
     @Deprecated(since = "5.1", forRemoval = true)
     @ApiStatus.ScheduledForRemoval(inVersion = "6.0")
-    public static List<Material> FrameMaterials = null;
+    public static volatile List<Material> FrameMaterials = null;
 
     /**
      * @deprecated Use {@link PortalsConfig#load()} instead

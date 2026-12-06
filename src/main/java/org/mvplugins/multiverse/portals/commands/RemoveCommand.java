@@ -38,6 +38,11 @@ class RemoveCommand extends PortalsCommand {
             @Description("{@@mv-portals.remove.name.description}")
             String portalName
     ) {
+        // 游戏内命令可能运行在玩家所属区域线程，统一推迟到全局 tick 执行。
+        if (isRegionTickThread()) {
+            runOnGlobalTick(() -> onRemoveCommand(issuer, portalName));
+            return;
+        }
         if (!this.portalManager.isPortal(portalName)) {
             issuer.sendError(MVPi18n.REMOVE_NOTFOUND, Replace.NAME.with(portalName));
             return;

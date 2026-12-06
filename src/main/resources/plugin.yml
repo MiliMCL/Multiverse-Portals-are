@@ -5,5 +5,7 @@ website: 'https://modrinth.com/plugin/multiverse-portals'
 description: 'Jump through a portal into any multiverse destination imaginable!'
 version: ${version}
 api-version: 1.13
+# Arbor fork: 声明 Folia/区域线程系服务端兼容，加载期不再被 Folia 标记检查拦截。
+folia-supported: true
 depend: ['Multiverse-Core']
 softdepend: ['WorldEdit', 'PlaceholderAPI']

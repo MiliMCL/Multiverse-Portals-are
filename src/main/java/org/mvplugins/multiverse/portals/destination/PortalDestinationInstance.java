@@ -9,7 +9,8 @@ import org.mvplugins.multiverse.external.jetbrains.annotations.Nullable;
 import org.mvplugins.multiverse.external.vavr.control.Option;
 import org.mvplugins.multiverse.portals.MVPortal;
 
-public class PortalDestinationInstance extends DestinationInstance<PortalDestinationInstance, PortalDestination> {
+public class PortalDestinationInstance extends DestinationInstance<PortalDestinationInstance, PortalDestination>
+        implements PortalDestinationResolver {
 
     private final MVPortal portal;
     private final String direction;
@@ -33,8 +34,27 @@ public class PortalDestinationInstance extends DestinationInstance<PortalDestina
 
     @Override
     public @NotNull Option<Location> getLocation(@NotNull Entity teleportee) {
-        return Option.of(portal.getSafePlayerSpawnLocation())
-                .peek(l -> l.setYaw(yaw));
+        Location location = resolveTargetLocation(portal);
+        return location == null ? Option.none() : Option.some(location);
+    }
+
+    @Override
+    public @Nullable MVPortal selectTargetPortal() {
+        return portal;
+    }
+
+    @Override
+    public @Nullable Location getTargetAnchor(@NotNull MVPortal target) {
+        return PortalDestinationResolver.anchorOf(target);
+    }
+
+    @Override
+    public @Nullable Location resolveTargetLocation(@NotNull MVPortal target) {
+        Location location = target.getSafePlayerSpawnLocation();
+        if (location != null) {
+            location.setYaw(yaw);
+        }
+        return location;
     }
 
     @Override

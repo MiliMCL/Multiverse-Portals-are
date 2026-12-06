@@ -64,6 +64,12 @@ class ListCommand extends PortalsCommand {
             @Description("{@@mv-portals.list.page.description}")
             int page
     ) {
+        // 游戏内命令可能运行在玩家所属区域线程，统一推迟到全局 tick 执行。
+        if (isRegionTickThread()) {
+            final int targetPage = page;
+            runOnGlobalTick(() -> onListCommand(issuer, filterOrWorld, targetPage));
+            return;
+        }
         String filter = filterOrWorld;
 
         MultiverseWorld world = this.worldManager.getLoadedWorld(filter).getOrNull();

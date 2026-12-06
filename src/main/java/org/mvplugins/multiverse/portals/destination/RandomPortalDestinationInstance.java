@@ -5,6 +5,7 @@ import org.bukkit.entity.Entity;
 import org.bukkit.util.Vector;
 import org.mvplugins.multiverse.core.destination.DestinationInstance;
 import org.mvplugins.multiverse.external.jetbrains.annotations.NotNull;
+import org.mvplugins.multiverse.external.jetbrains.annotations.Nullable;
 import org.mvplugins.multiverse.external.vavr.control.Option;
 import org.mvplugins.multiverse.portals.MVPortal;
 import org.mvplugins.multiverse.portals.utils.PortalManager;
@@ -13,7 +14,8 @@ import java.util.List;
 
 import static org.mvplugins.multiverse.external.acf.commands.ACFUtil.RANDOM;
 
-public class RandomPortalDestinationInstance extends DestinationInstance<RandomPortalDestinationInstance, RandomPortalDestination> {
+public class RandomPortalDestinationInstance extends DestinationInstance<RandomPortalDestinationInstance, RandomPortalDestination>
+        implements PortalDestinationResolver {
 
     private final PortalManager portalManager;
     private final List<String> portalNames;
@@ -29,12 +31,33 @@ public class RandomPortalDestinationInstance extends DestinationInstance<RandomP
 
     @Override
     public @NotNull Option<Location> getLocation(@NotNull Entity teleportee) {
-        List<String> portalNames = this.portalNames.isEmpty()
+        MVPortal target = selectTargetPortal();
+        if (target == null) {
+            return Option.none();
+        }
+        Location location = resolveTargetLocation(target);
+        return location == null ? Option.none() : Option.some(location);
+    }
+
+    @Override
+    public @Nullable MVPortal selectTargetPortal() {
+        List<String> names = this.portalNames.isEmpty()
                 ? portalManager.getAllPortals().stream().map(MVPortal::getName).toList()
                 : this.portalNames;
-        String targetPortalName = portalNames.get(RANDOM.nextInt(portalNames.size()));
-        return Option.of(portalManager.getPortal(targetPortalName))
-                .map(MVPortal::getSafePlayerSpawnLocation);
+        if (names.isEmpty()) {
+            return null;
+        }
+        return portalManager.getPortal(names.get(RANDOM.nextInt(names.size())));
+    }
+
+    @Override
+    public @Nullable Location getTargetAnchor(@NotNull MVPortal target) {
+        return PortalDestinationResolver.anchorOf(target);
+    }
+
+    @Override
+    public @Nullable Location resolveTargetLocation(@NotNull MVPortal target) {
+        return target.getSafePlayerSpawnLocation();
     }
 
     @Override

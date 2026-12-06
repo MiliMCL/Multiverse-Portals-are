@@ -63,6 +63,11 @@ class CreateCommand extends PortalsCommand {
             @Description("{@@mv-portals.create.destination.description}")
             DestinationInstance<?, ?> destination
     ) {
+        // 游戏内命令可能运行在玩家所属区域线程，统一推迟到全局 tick 执行。
+        if (isRegionTickThread()) {
+            runOnGlobalTick(() -> onCreateCommand(issuer, player, world, portalName, destination));
+            return;
+        }
         // todo: maybe make a CommandContext for PortalPlayerSession
         PortalPlayerSession ps = this.plugin.getPortalSession(player);
 

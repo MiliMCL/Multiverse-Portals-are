@@ -13,6 +13,7 @@ import org.bukkit.plugin.messaging.PluginMessageListener;
 import org.jetbrains.annotations.NotNull;
 import org.jvnet.hk2.annotations.Service;
 import org.mvplugins.multiverse.core.event.MVConfigReloadEvent;
+import org.mvplugins.multiverse.core.utils.Schedulers;
 import org.mvplugins.multiverse.external.jakarta.inject.Inject;
 import org.mvplugins.multiverse.portals.MultiversePortals;
 
@@ -28,8 +29,9 @@ final class BungeeServerList implements Listener, PluginMessageListener {
 
     @NotNull
     private final MultiversePortals plugin;
-    private boolean didFirstRun = false;
-    private List<String> serverNames;
+    // 事件回调可能来自区域 tick 线程，插件消息响应同理，故用 volatile 保证可见性。
+    private volatile boolean didFirstRun = false;
+    private volatile List<String> serverNames;
 
     @Inject
     BungeeServerList(@NotNull MultiversePortals plugin) {
@@ -62,8 +64,9 @@ final class BungeeServerList implements Listener, PluginMessageListener {
         if (didFirstRun) {
             return;
         }
-        // Delay a bit to make sure player is fully logged in
-        Bukkit.getScheduler().runTaskLater(plugin, this::callBungeeCordGetServers, 10);
+        // Delay a bit to make sure player is fully logged in.
+        // Arbor-re 的 CraftScheduler 同步任务会直接抛异常，统一走 core 的调度门面。
+        Schedulers.delayed(10, this::callBungeeCordGetServers);
         didFirstRun = true;
     }
 

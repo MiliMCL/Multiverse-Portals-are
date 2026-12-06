@@ -89,7 +89,8 @@ public final class MVPortal {
     private final MemoryConfigurationHandle configHandle;
     private final StringPropertyHandle stringPropertyHandle;
 
-    private PortalLocation location;
+    // 懒加载的配置位置会被多个线程读取，volatile + synchronized 保证只解析一次且安全发布。
+    private volatile PortalLocation location;
 
     private Permission permission;
     private Permission fillPermission;
@@ -353,7 +354,7 @@ public final class MVPortal {
         return true;
     }
 
-    public PortalLocation getPortalLocation() {
+    public synchronized PortalLocation getPortalLocation() {
         if (this.location == null) {
             this.location = PortalLocation.parseLocation(this.configHandle.get(configNodes.location));
         }

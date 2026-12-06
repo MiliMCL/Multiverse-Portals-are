@@ -12,8 +12,8 @@ import org.mvplugins.multiverse.external.vavr.control.Option;
 import org.mvplugins.multiverse.portals.locale.MVPi18n;
 
 import java.util.Collection;
-import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import static org.mvplugins.multiverse.core.locale.message.MessageReplacement.replace;
 
@@ -33,7 +33,8 @@ import static org.mvplugins.multiverse.core.locale.message.MessageReplacement.re
 @Service
 public final class ActionHandlerProvider {
 
-    private final Map<String, ActionHandlerType<?, ?>> handlerTypeMap = new HashMap<>();
+    // 处理器类型在启用期注册，但会被区域 tick 线程的命令解析并发读取，故用并发容器。
+    private final Map<String, ActionHandlerType<?, ?>> handlerTypeMap = new ConcurrentHashMap<>();
 
     /**
      * Register a new action handler type.

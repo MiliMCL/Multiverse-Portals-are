@@ -43,6 +43,11 @@ class InfoCommand extends PortalsCommand {
             @Description("{@@mv-portals.info.portal.description}")
             MVPortal portal
     ) {
+        // 游戏内命令可能运行在玩家所属区域线程，统一推迟到全局 tick 执行。
+        if (isRegionTickThread()) {
+            runOnGlobalTick(() -> onInfoCommand(issuer, portal));
+            return;
+        }
         if(issuer.isPlayer()) {
             Player p = issuer.getPlayer();
             this.plugin.getPortalSession(p).showDebugInfo(portal);

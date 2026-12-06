@@ -16,6 +16,7 @@ import org.mvplugins.multiverse.external.acf.commands.annotation.Syntax;
 import org.mvplugins.multiverse.external.jakarta.inject.Inject;
 import org.mvplugins.multiverse.external.jetbrains.annotations.NotNull;
 import org.jvnet.hk2.annotations.Service;
+import org.mvplugins.multiverse.core.utils.Schedulers;
 import org.mvplugins.multiverse.portals.MultiversePortals;
 import org.mvplugins.multiverse.portals.WorldEditConnection;
 import org.mvplugins.multiverse.portals.config.PortalsConfig;
@@ -53,6 +54,11 @@ class WandCommand extends PortalsCommand {
             @Description("{@@mv-portals.wand.action.description}")
             String action
     ) {
+        // 游戏内命令可能运行在玩家所属区域线程，统一推迟到全局 tick 执行。
+        if (isRegionTickThread()) {
+            runOnGlobalTick(() -> onWandCommand(issuer, player, action));
+            return;
+        }
         if (action != null) {
             if (action.equals("enable")) {
                 this.plugin.setWandEnabled(true);
@@ -73,12 +79,13 @@ class WandCommand extends PortalsCommand {
         }
         ItemStack wand = new ItemStack(portalsConfig.getWandMaterial(), 1);
 
-        if (player.getInventory().getItemInMainHand().getAmount() == 0) {
-            player.getInventory().setItemInMainHand(wand);
-            issuer.sendInfo(MVPi18n.WAND_GIVEN,
-                    replace("{wandMaterial}").with(wand.getType()));
-        } else {
-            if (player.getInventory().addItem(wand).isEmpty()) {
+        // 背包与掉落物只能由玩家所属区域线程访问；命令已延迟到全局 tick，这里再跳回玩家区域。
+        Schedulers.onEntity(player, () -> {
+            if (player.getInventory().getItemInMainHand().getAmount() == 0) {
+                player.getInventory().setItemInMainHand(wand);
+                issuer.sendInfo(MVPi18n.WAND_GIVEN,
+                        replace("{wandMaterial}").with(wand.getType()));
+            } else if (player.getInventory().addItem(wand).isEmpty()) {
                 issuer.sendInfo(MVPi18n.WAND_INVENTORY,
                         replace("{wandMaterial}").with(wand.getType()));
             } else {
@@ -86,7 +93,7 @@ class WandCommand extends PortalsCommand {
                         replace("{wandMaterial}").with(wand.getType()));
                 player.getWorld().dropItemNaturally(player.getLocation(), wand);
             }
-        }
+        });
     }
 
     @Service

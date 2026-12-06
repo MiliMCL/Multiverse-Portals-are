@@ -44,6 +44,11 @@ class ConfigCommand extends PortalsCommand {
             @Description("{@@mv-portals.config.value.description}")
             String value
     ) {
+        // 游戏内命令可能运行在玩家所属区域线程，统一推迟到全局 tick 执行。
+        if (isRegionTickThread()) {
+            runOnGlobalTick(() -> onConfigCommand(issuer, property, value));
+            return;
+        }
         if (value == null) {
             showConfigValue(issuer, property);
             return;

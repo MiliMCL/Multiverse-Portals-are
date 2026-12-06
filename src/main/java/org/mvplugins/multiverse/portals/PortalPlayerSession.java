@@ -40,17 +40,18 @@ public class PortalPlayerSession {
     private final Player player;
     private final MVCommandIssuer issuer;
 
-    private MVPortal portalSelection = null;
-    private MVPortal standingIn = null;
-    private boolean debugMode = false;
-    private boolean staleLocation;
-    private boolean hasMovedOutOfPortal = true;
-    private Location loc;
-    private Vector rightClick;
-    private Vector leftClick;
-    private LoadedMultiverseWorld rightClickWorld;
-    private LoadedMultiverseWorld leftClickWorld;
-    private Date lastTeleportTime;
+    // 会话状态会被玩家所属区域 tick 线程与全局 tick 线程（命令）并发访问，全部用 volatile 保证可见性。
+    private volatile MVPortal portalSelection = null;
+    private volatile MVPortal standingIn = null;
+    private volatile boolean debugMode = false;
+    private volatile boolean staleLocation;
+    private volatile boolean hasMovedOutOfPortal = true;
+    private volatile Location loc;
+    private volatile Vector rightClick;
+    private volatile Vector leftClick;
+    private volatile LoadedMultiverseWorld rightClickWorld;
+    private volatile LoadedMultiverseWorld leftClickWorld;
+    private volatile Date lastTeleportTime;
 
     public PortalPlayerSession(MultiversePortals plugin, Player p) {
         this.plugin = plugin;

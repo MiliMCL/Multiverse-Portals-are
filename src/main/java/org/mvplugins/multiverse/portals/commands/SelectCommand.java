@@ -51,6 +51,11 @@ class SelectCommand extends PortalsCommand {
             @Description("{@@mv-portals.select.portal.description}")
             MVPortal portal
     ) {
+        // 游戏内命令可能运行在玩家所属区域线程，统一推迟到全局 tick 执行。
+        if (isRegionTickThread()) {
+            runOnGlobalTick(() -> onSelectCommand(issuer, player, portal));
+            return;
+        }
         if (portal == null) {
             MVPortal selected = this.plugin.getPortalSession(player).getSelectedPortal();
             if (this.plugin.getPortalSession(player).getSelectedPortal() == null) {

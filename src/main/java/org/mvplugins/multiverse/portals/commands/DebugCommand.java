@@ -42,6 +42,11 @@ class DebugCommand extends PortalsCommand {
         @Description("{@@mv-portals.debug.toggle.description}")
         String toggle
     ) {
+        // 游戏内命令可能运行在玩家所属区域线程，统一推迟到全局 tick 执行。
+        if (isRegionTickThread()) {
+            runOnGlobalTick(() -> onDebugCommand(player, toggle));
+            return;
+        }
         PortalPlayerSession ps = this.plugin.getPortalSession(player);
         if (toggle != null) {
             ps.setDebugMode(toggle.equalsIgnoreCase("on"));

@@ -8,6 +8,7 @@
 package org.mvplugins.multiverse.portals.listeners;
 
 import com.dumptruckman.minecraft.util.Logging;
+import org.mvplugins.multiverse.core.utils.Schedulers;
 import org.mvplugins.multiverse.core.dynamiclistener.annotations.DefaultEventPriority;
 import org.mvplugins.multiverse.core.dynamiclistener.annotations.EventMethod;
 import org.mvplugins.multiverse.core.teleportation.LocationManipulation;
@@ -21,6 +22,7 @@ import org.mvplugins.multiverse.portals.MultiversePortals;
 import org.mvplugins.multiverse.portals.PortalPlayerSession;
 import org.mvplugins.multiverse.portals.WorldEditConnection;
 import org.mvplugins.multiverse.portals.config.PortalsConfig;
+import org.mvplugins.multiverse.portals.utils.MultiverseRegion;
 import org.mvplugins.multiverse.portals.utils.PortalFiller;
 import org.mvplugins.multiverse.portals.utils.PortalManager;
 import org.bukkit.Location;
@@ -101,11 +103,9 @@ final class MVPPlayerListener implements PortalsListener {
         }
         Material fillMaterial = Material.AIR;
         Logging.finer("Fill Material: " + fillMaterial);
-        this.filler.fillRegion(
-                portal.getPortalLocation().getRegion(),
-                event.getBlockClicked().getLocation(),
-                fillMaterial,
-                event.getPlayer());
+        // 填充需要写方块，放到被点击方块所属区域线程执行。
+        fillRegionAsync(event.getBlockClicked().getLocation(),
+                portal.getPortalLocation().getRegion(), fillMaterial);
     }
 
     @EventMethod
@@ -147,7 +147,8 @@ final class MVPPlayerListener implements PortalsListener {
         }
 
         Logging.finer("Fill Material: " + fillMaterial);
-        this.filler.fillRegion(portal.getPortalLocation().getRegion(), translatedLocation, fillMaterial, event.getPlayer());
+        // 填充需要写方块，放到被点击方块所属区域线程执行。
+        fillRegionAsync(translatedLocation, portal.getPortalLocation().getRegion(), fillMaterial);
     }
 
     @EventMethod
@@ -228,11 +229,23 @@ final class MVPPlayerListener implements PortalsListener {
             fillMaterial = Material.AIR;
         }
         Logging.finer("Fill Material: " + fillMaterial);
-        event.setCancelled(this.filler.fillRegion(
-                portal.getPortalLocation().getRegion(),
-                translatedLocation,
-                fillMaterial,
-                event.getPlayer()));
+        // 填充需要写方块，放到被点击方块所属区域线程执行；事件本身先取消以避免原版干预。
+        fillRegionAsync(translatedLocation, portal.getPortalLocation().getRegion(), fillMaterial);
+        event.setCancelled(true);
+    }
+
+    /**
+     * 把门户填充任务投递到锚点所在区块的区域线程，避免在事件所在线程直接写其它区域的方块。
+     *
+     * @param anchor  用于选择区域线程的位置（被点击/相邻方块）。
+     * @param region  待填充的门户区域。
+     * @param type    填充材料。
+     */
+    private void fillRegionAsync(Location anchor, MultiverseRegion region, Material type) {
+        Schedulers.onRegionAsync(anchor.getWorld(), anchor,
+                () -> filler.fillRegion(region, anchor, type),
+                success -> { },
+                () -> Logging.warning("Failed to fill portal region at %s: region unavailable", anchor));
     }
 
     private Location getTranslatedLocation(Block clickedBlock, BlockFace face) {

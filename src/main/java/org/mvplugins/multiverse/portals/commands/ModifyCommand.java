@@ -57,6 +57,12 @@ class ModifyCommand extends PortalsCommand {
             @Description("{@@mv-portals.modify.value.description}")
             String value
     ) {
+        // 游戏内命令可能运行在玩家所属区域线程，统一推迟到全局 tick 执行。
+        final String commandValue = value;
+        if (isRegionTickThread()) {
+            runOnGlobalTick(() -> onModifyCommand(issuer, portal, property, commandValue));
+            return;
+        }
         //todo: remove this in 6.0
         if (property.equalsIgnoreCase("dest") || property.equalsIgnoreCase("destination")) {
             if (value.equalsIgnoreCase("here") && !worldManager.isWorld("here")) {

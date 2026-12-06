@@ -10,11 +10,12 @@ package org.mvplugins.multiverse.portals.utils;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import com.dumptruckman.minecraft.util.Logging;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -60,8 +61,9 @@ public class PortalManager {
         this.plugin = plugin;
         this.worldManager = worldManager;
         this.portalsConfig = portalsConfig;
-        this.portals = new HashMap<>();
-        this.worldChunkPortals = new HashMap<>();
+        // 门户注册表会被命令线程与区域 tick 线程并发读写，改用并发容器。
+        this.portals = new ConcurrentHashMap<>();
+        this.worldChunkPortals = new ConcurrentHashMap<>();
     }
 
     /**
@@ -326,9 +328,30 @@ public class PortalManager {
         int minX = min.getBlockX(), minY = min.getBlockY(), minZ = min.getBlockZ();
         int maxX = max.getBlockX(), maxY = max.getBlockY(), maxZ = max.getBlockZ();
 
-        for (int x = minX; x <= maxX; x++) {
+        // Arbor-re 中方块只能由所属区域线程读写。按区块拆分并分别提交到对应区域线程，
+        // 既避免在全局 tick 线程内联方块操作，也保证每个区块只被其属主区域线程访问。
+        for (int cx = minX >> 4; cx <= maxX >> 4; cx++) {
+            for (int cz = minZ >> 4; cz <= maxZ >> 4; cz++) {
+                int chunkX = cx;
+                int chunkZ = cz;
+                Bukkit.getRegionScheduler().execute(plugin, world, chunkX, chunkZ,
+                        () -> replaceInRegionChunk(world, minX, minY, minZ, maxX, maxY, maxZ,
+                                chunkX, chunkZ, oldMaterial, newMaterial));
+            }
+        }
+    }
+
+    /** 在单个区块范围内替换方块，调用方必须已处于该区块所属区域线程。 */
+    private void replaceInRegionChunk(World world, int minX, int minY, int minZ, int maxX, int maxY, int maxZ,
+                                      int chunkX, int chunkZ, Material oldMaterial, Material newMaterial) {
+        int fromX = Math.max(minX, chunkX << 4);
+        int toX = Math.min(maxX, (chunkX << 4) + 15);
+        int fromZ = Math.max(minZ, chunkZ << 4);
+        int toZ = Math.min(maxZ, (chunkZ << 4) + 15);
+
+        for (int x = fromX; x <= toX; x++) {
             for (int y = minY; y <= maxY; y++) {
-                for (int z = minZ; z <= maxZ; z++) {
+                for (int z = fromZ; z <= toZ; z++) {
                     Block b = world.getBlockAt(x, y, z);
                     if (b.getType() == oldMaterial) {
                         b.setType(newMaterial, false);
@@ -353,7 +376,7 @@ public class PortalManager {
     private void addToWorldChunkPortals(MultiverseWorld world, MVPortal portal) {
 
         Map<Integer, Collection<MVPortal>> chunksToPortals = this.worldChunkPortals.
-                computeIfAbsent(world.getName(), k -> new HashMap<>());
+                computeIfAbsent(world.getName(), k -> new ConcurrentHashMap<>());
 
         // If this portal spans multiple chunks, we'll add it to each chunk that
         // contains part of it.
@@ -365,14 +388,9 @@ public class PortalManager {
         for (int cx = c1x; cx <= c2x; cx++) {
             for (int cz = c1z; cz <= c2z; cz++) {
                 Integer hashCode = hashChunk(cx, cz);
-                Collection<MVPortal> portals = chunksToPortals.get(hashCode);
-                if (portals == null) {
-                    // For this collection, iteration will be -much- more common
-                    // than addition or removal. ArrayList has better iteration
-                    // performance than HashSet.
-                    portals = new ArrayList<MVPortal>();
-                    chunksToPortals.put(hashCode, portals);
-                }
+                // 并发集合：迭代远多于增删，且 getNearbyPortals 会在区域 tick 线程遍历。
+                Collection<MVPortal> portals = chunksToPortals.computeIfAbsent(
+                        hashCode, k -> ConcurrentHashMap.newKeySet());
                 portals.add(portal);
             }
         }
@@ -397,7 +415,10 @@ public class PortalManager {
         for (int cx = c1x; cx <= c2x; cx++) {
             for (int cz = c1z; cz <= c2z; cz++) {
                 Integer hashCode = hashChunk(cx, cz);
-                chunksToPortals.get(hashCode).remove(portal);
+                Collection<MVPortal> portals = chunksToPortals.get(hashCode);
+                if (portals != null) {
+                    portals.remove(portal);
+                }
             }
         }
     }
